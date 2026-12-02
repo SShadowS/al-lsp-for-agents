@@ -102,7 +102,12 @@ npm run publish    # Publish to VS Code Marketplace (needs VSCE_PAT)
 ### Checklist for Any Change
 
 1. Implement in Go wrapper (`al-language-server-go/wrapper/*.go`)
-2. Rebuild platform binaries (Windows + Linux)
+2. Don't rebuild or commit the plugin wrapper binaries by hand. On every push to
+   `main` that touches `al-language-server-go/**`, `.github/workflows/deploy-wrapper.yml`
+   vets, tests, rebuilds all four plugin wrappers (Windows, Linux, macOS arm64 and
+   x86_64), smoke-tests and signs the Windows one, and commits those whose Go build
+   ID changed (`-buildvcs=false`, so unrelated commits are no-ops). It needs the
+   `release` environment for signing, same as `release.yml`.
 3. The tracked dev/test binary is rebuilt automatically by `test_lsp_go.py`
    (it used to go stale silently and the suite would then pass against old
    code). To build it by hand:
@@ -117,8 +122,12 @@ npm run publish    # Publish to VS Code Marketplace (needs VSCE_PAT)
    `al-call-hierarchy` binaries (al-sem's deploy bot owns those, and its copies
    are CI-signed); pass `--replace-engine` when you deliberately want a local
    engine build in the plugin dirs.
-7. **Before committing rebuilt Windows binaries**, sign them:
-   `./scripts/sign-binaries.ps1` (PowerShell; needs `Install-Module TrustedSigning` once, `az login`, and the `AZURE_SIGNING_*` env vars — see Code Signing below). The committed plugin binaries ship to Claude Code marketplace users directly from the repo, so an unsigned commit ships an unsigned exe.
+7. **Only if you commit a Windows wrapper by hand anyway** (deploy job broken,
+   signing down), sign it first: `./scripts/sign-binaries.ps1` (PowerShell; needs
+   `Install-Module TrustedSigning` once, `az login`, and the `AZURE_SIGNING_*` env
+   vars — see Code Signing below). The committed plugin binaries ship to Claude
+   Code marketplace users directly from the repo, so an unsigned commit ships an
+   unsigned exe.
 
 ## Wrapper Capabilities
 
@@ -204,7 +213,7 @@ There are 4 independently versioned components with a strict release order due t
 tree-sitter-al (grammar)
     ↓ build-time dependency
 al-sem (Rust binary, version in Cargo.toml)
-    ↓ downloaded from GitHub releases by CI
+    ↓ committed into the plugin bin dirs by al-sem's deploy bot (every push to master)
 al-lsp-for-agents (Go wrapper + plugins + VS Code extension)
     ├── Claude Code plugins (plugin.json + marketplace.json)
     └── VS Code extension (package.json, published to Marketplace)
@@ -217,8 +226,11 @@ al-lsp-for-agents (Go wrapper + plugins + VS Code extension)
   `tree-sitter-al` `main` HEAD is at CI time, NOT the al-sem submodule
   pin or vendored copy. A grammar bump can silently break al-sem; its
   `release.yml` now runs the full test suite as a gate so a broken build can't ship.
-- **al-lsp-for-agents CI** downloads `al-sem` binaries from its **latest GitHub release**
-- Therefore: **al-sem must be released first** and its CI must complete before tagging al-lsp-for-agents
+- **al-lsp-for-agents** takes `al-sem` from the binaries al-sem's deploy bot committed
+  into the plugin bin dirs (CI-signed), for the plugins AND for the release zips and
+  .vsix. So every channel ships the same engine, and an al-sem release is not a
+  prerequisite: tagging al-sem is for al-sem's own users. Check the latest
+  "Update al-call-hierarchy and alsem binaries" commit says which al-sem commit you ship.
 
 ### Step-by-Step Release
 
@@ -262,7 +274,8 @@ The release workflow builds Windows + Linux binaries and creates a GitHub releas
 
 #### 3. al-lsp-for-agents (Claude Code plugins + VS Code extension)
 
-**IMPORTANT:** Only proceed after al-sem release is published (step 2 CI must be green).
+**Before tagging:** the last al-sem deploy-bot commit and the last "Rebuild wrapper
+binaries" commit (deploy-wrapper.yml) must both be on `main`, and their runs green.
 
 ```bash
 cd U:\Git\claude-code-lsps
@@ -278,14 +291,9 @@ cd U:\Git\claude-code-lsps
 | `.claude-plugin/marketplace.json` | `version` (3 entries, one per plugin) |
 | `vscode-extension/package.json` | `version` |
 
-**For local testing**, also copy updated binaries to Claude Code plugin dirs:
-
-| Source | Destination |
-|--------|-------------|
-| `al-sem` Windows build | `al-language-server-go-windows/bin/al-call-hierarchy.exe` |
-| `al-sem` Linux build | `al-language-server-go-linux/bin/al-call-hierarchy` |
-
-These committed binaries are what Claude Code marketplace users get. The VS Code extension bins are gitignored — CI downloads them fresh from al-sem releases.
+The committed binaries are what Claude Code marketplace users get, and the release
+workflow packages the same al-sem binaries into the zips and .vsix. The VS Code
+extension bins are gitignored.
 
 ```bash
 # Bump all 4 version files
@@ -305,7 +313,7 @@ git push origin vX.Y.Z
 
 **Release workflow does:**
 1. Builds Go wrapper (Windows + Linux)
-2. Downloads al-sem from its **latest GitHub release**
+2. Takes al-sem from the committed plugin bin dirs (what the deploy bot put there)
 3. Signs the Windows binaries (Azure Artifact Signing, skipped until configured)
 4. Packages standalone zips (Go wrapper + al-sem)
 5. Packages VS Code extension .vsix (per platform, with binaries bundled)
@@ -356,8 +364,11 @@ secrets). Both repos need identical config:
 
 | Binary | Claude Code Windows | Claude Code Linux | Claude Code macOS | VS Code (CI only) |
 |--------|--------------------|--------------------|-------------------|-------------------|
-| `al-sem` | `al-language-server-go-windows/bin/` (committed) | `al-language-server-go-linux/bin/` (committed) | `al-language-server-go-darwin/bin/` (universal, committed) | Downloaded from GH release |
-| `al-lsp-wrapper` | `al-language-server-go-windows/bin/` (committed) | `al-language-server-go-linux/bin/` (committed) | `al-language-server-go-darwin/bin/` (`-arm64` + `-x86_64`, committed) | Built by CI |
+| `al-sem` | `al-language-server-go-windows/bin/` (committed) | `al-language-server-go-linux/bin/` (committed) | `al-language-server-go-darwin/bin/` (universal, committed) | Copied from the committed plugin bins by release CI |
+| `al-lsp-wrapper` | `al-language-server-go-windows/bin/` (committed) | `al-language-server-go-linux/bin/` (committed) | `al-language-server-go-darwin/bin/` (`-arm64` + `-x86_64`, committed) | Built by release CI |
+
+The committed plugin wrappers are built, signed and committed by `deploy-wrapper.yml`;
+the committed al-sem binaries by al-sem's deploy bot. Neither is built by hand.
 
 ## Testing
 

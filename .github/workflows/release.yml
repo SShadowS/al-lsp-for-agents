@@ -45,17 +45,17 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
         run: go build -trimpath -ldflags="-s -w" -o ../al-lsp-wrapper${{ matrix.ext }} .
 
-      # Downloads the exact asset name from al-sem releases
-      # Note: al-sem must be a public repo for github.token to work
-      - name: Download al-sem
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # al-sem: the engine committed in the plugin folders (al-sem's deploy bot puts
+      # it there, CI-signed), so the zips and .vsix ship exactly the engine the Claude
+      # Code plugins do. Taking al-sem's latest GitHub release instead let the two
+      # drift and forced "release al-sem first".
+      - name: Take al-sem from the plugin folder
         shell: bash
         run: |
           if [ "${{ matrix.goos }}" = "windows" ]; then
-            gh release download --repo SShadowS/al-sem --pattern "al-call-hierarchy-windows-x64.exe" -D .
+            cp al-language-server-go-windows/bin/al-call-hierarchy.exe al-call-hierarchy-windows-x64.exe
           else
-            gh release download --repo SShadowS/al-sem --pattern "al-call-hierarchy-linux-x64" -D .
+            cp al-language-server-go-linux/bin/al-call-hierarchy al-call-hierarchy-linux-x64
           fi
 
       # Authenticode-sign the Windows binaries via Azure Artifact Signing
@@ -63,9 +63,8 @@ jobs:
       # configured: repo vars AZURE_SIGNING_ENDPOINT / AZURE_SIGNING_ACCOUNT /
       # AZURE_SIGNING_PROFILE and secrets AZURE_TENANT_ID / AZURE_CLIENT_ID /
       # AZURE_SUBSCRIPTION_ID (OIDC federated credential, no client secret).
-      # al-call-hierarchy.exe is also signed upstream in al-sem CI; signing it
-      # again here replaces the signature with the same certificate and covers
-      # al-sem releases cut before signing existed there.
+      # al-call-hierarchy.exe is already signed by al-sem CI; signing it again
+      # replaces the signature with one from the same certificate.
       - name: Azure login
         if: matrix.goos == 'windows' && vars.AZURE_SIGNING_ACCOUNT != ''
         uses: azure/login@v2
