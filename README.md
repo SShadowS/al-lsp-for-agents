@@ -30,6 +30,10 @@ AL Language Server wrappers for AI-powered Business Central development. Works w
 
 The Go wrappers are compiled binaries with no runtime dependencies. The wrapper automatically finds the newest AL extension version in your VS Code extensions folder.
 
+The AL Language Server itself (AL extension 18 and later) needs the .NET 10 runtime including ASP.NET Core. The wrapper uses the one the AL extension already downloaded into VS Code, or a machine-wide install. On macOS and Linux that's the only way it runs, so if VS Code hasn't been opened on an AL project yet, install .NET 10 from https://dotnet.microsoft.com/download/dotnet/10.0.
+
+> **macOS:** the `al-language-server-go-darwin` plugin is new and not yet tested on real hardware. Reports in [#19](https://github.com/SShadowS/al-lsp-for-agents/issues/19) are welcome.
+
 ## Installation
 
 ### OpenCode

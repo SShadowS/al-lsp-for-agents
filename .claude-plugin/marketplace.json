@@ -42,6 +42,25 @@
       "author": {
         "name": "SShadowS"
       }
+    },
+    {
+      "name": "al-language-server-go-darwin",
+      "version": "1.18.11",
+      "source": "./al-language-server-go-darwin",
+      "description": "AL language server wrapper (Go) for macOS (Apple Silicon and Intel) - includes Code Lens, Call Hierarchy, and unused procedure detection",
+      "category": "development",
+      "tags": [
+        "al",
+        "dynamics",
+        "business-central",
+        "lsp",
+        "language-server",
+        "go",
+        "macos"
+      ],
+      "author": {
+        "name": "SShadowS"
+      }
     }
   ]
 }

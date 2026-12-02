@@ -24,6 +24,7 @@ The Go wrapper sits between the editor and the Microsoft AL Language Server, add
 al-language-server-go/                   # Go wrapper source (shared)
 al-language-server-go-windows/           # Windows plugin (binaries + config)
 al-language-server-go-linux/             # Linux plugin (binaries + config)
+al-language-server-go-darwin/            # macOS plugin (arm64 + x86_64 wrappers, sh launcher picks by uname -m)
 vscode-extension/                        # VS Code extension (TypeScript)
 test-al-project/                         # Test project and test scripts
 docs/                                    # Specs and plans
@@ -82,6 +83,10 @@ go build -trimpath -ldflags="-s -w" -o ../al-language-server-go-windows/bin/al-l
 
 # Linux
 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../al-language-server-go-linux/bin/al-lsp-wrapper .
+
+# macOS (Go signs darwin/arm64 itself; bin/al-lsp-wrapper is the sh launcher)
+GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../al-language-server-go-darwin/bin/al-lsp-wrapper-arm64 .
+GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../al-language-server-go-darwin/bin/al-lsp-wrapper-x86_64 .
 ```
 
 ### VS Code Extension
@@ -269,7 +274,8 @@ cd U:\Git\claude-code-lsps
 |------|-------|
 | `al-language-server-go-windows/plugin.json` | `version` |
 | `al-language-server-go-linux/plugin.json` | `version` |
-| `.claude-plugin/marketplace.json` | `version` (2 entries, one per plugin) |
+| `al-language-server-go-darwin/plugin.json` | `version` |
+| `.claude-plugin/marketplace.json` | `version` (3 entries, one per plugin) |
 | `vscode-extension/package.json` | `version` |
 
 **For local testing**, also copy updated binaries to Claude Code plugin dirs:
@@ -286,6 +292,7 @@ These committed binaries are what Claude Code marketplace users get. The VS Code
 # Commit and push
 git add al-language-server-go-windows/plugin.json \
         al-language-server-go-linux/plugin.json \
+        al-language-server-go-darwin/plugin.json \
         .claude-plugin/marketplace.json \
         vscode-extension/package.json
 git commit -m "Bump all versions to X.Y.Z"
@@ -347,10 +354,10 @@ secrets). Both repos need identical config:
 
 ### Quick Reference: What Goes Where
 
-| Binary | Claude Code Windows | Claude Code Linux | VS Code (CI only) |
-|--------|--------------------|--------------------|-------------------|
-| `al-sem` | `al-language-server-go-windows/bin/` (committed) | `al-language-server-go-linux/bin/` (committed) | Downloaded from GH release |
-| `al-lsp-wrapper` | `al-language-server-go-windows/bin/` (committed) | `al-language-server-go-linux/bin/` (committed) | Built by CI |
+| Binary | Claude Code Windows | Claude Code Linux | Claude Code macOS | VS Code (CI only) |
+|--------|--------------------|--------------------|-------------------|-------------------|
+| `al-sem` | `al-language-server-go-windows/bin/` (committed) | `al-language-server-go-linux/bin/` (committed) | `al-language-server-go-darwin/bin/` (universal, committed) | Downloaded from GH release |
+| `al-lsp-wrapper` | `al-language-server-go-windows/bin/` (committed) | `al-language-server-go-linux/bin/` (committed) | `al-language-server-go-darwin/bin/` (`-arm64` + `-x86_64`, committed) | Built by CI |
 
 ## Testing
 

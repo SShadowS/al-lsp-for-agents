@@ -58,6 +58,7 @@ $versionFiles = @{
     'vscode-extension\package.json'             = 'version'
     'al-language-server-go-windows\plugin.json' = 'version'
     'al-language-server-go-linux\plugin.json'   = 'version'
+    'al-language-server-go-darwin\plugin.json'  = 'version'
 }
 $found = @{}
 foreach ($rel in $versionFiles.Keys) {

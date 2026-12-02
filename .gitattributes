@@ -1,5 +1,7 @@
 # Force LF line endings for shell scripts (prevents breakage on Windows checkout)
 *.sh text eol=lf
+# macOS plugin launcher (no .sh extension; a CR breaks the shebang)
+al-language-server-go-darwin/bin/al-lsp-wrapper text eol=lf
 
 # Snapshot golden files for wrapper tests. Byte-for-byte compared
 # against materialize() output (which always writes LF). Without this,

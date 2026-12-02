@@ -1,0 +1,4 @@
+#!/bin/sh
+# Go can't emit a universal binary, so pick the slice here. exec keeps the PID,
+# so the wrapper still sees Claude Code as its parent.
+exec "$(dirname "$0")/al-lsp-wrapper-$(uname -m)" "$@"

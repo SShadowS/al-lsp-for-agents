@@ -1070,7 +1070,7 @@ func buildDuplicateWarning(self, other *LockInfo) string {
 			"This produces duplicate diagnostics and can surface false \"already declared\" compiler errors. " +
 			"Keep one and disable the other:\n" +
 			"  - To disable in VS Code: Extensions panel > \"AL LSP for Agents\" > Disable (Workspace).\n" +
-			"  - To disable in Claude Code: run /plugin and uninstall \"al-language-server-go-windows\" or \"al-language-server-go-linux\"."
+			"  - To disable in Claude Code: run /plugin and uninstall \"al-language-server-go-windows\", \"al-language-server-go-linux\" or \"al-language-server-go-darwin\"."
 	case selfID == LauncherVSCode && otherInferred == LauncherVSCode:
 		headline = "AL LSP for Agents: a second VS Code instance is already running the AL LSP wrapper for this workspace. " +
 			"This usually means you have the same folder open in two VS Code windows (or an old window did not exit cleanly). " +

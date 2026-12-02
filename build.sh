@@ -188,6 +188,16 @@ if [ "$SKIP_GO" = false ]; then
     chmod +x ../al-language-server-go-linux/bin/al-lsp-wrapper
     git -C "$SCRIPT_DIR" update-index --chmod=+x al-language-server-go-linux/bin/al-lsp-wrapper
     echo "  -> al-language-server-go-linux/bin/ (with +x)"
+
+    # One binary per arch; bin/al-lsp-wrapper is a sh launcher that picks by
+    # `uname -m`. Go signs darwin/arm64 itself, so no Mac is needed.
+    echo "Building for macOS (arm64 + x86_64)..."
+    for arch in arm64:arm64 amd64:x86_64; do
+        GOOS=darwin GOARCH=${arch%%:*} CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" \
+            -o "../al-language-server-go-darwin/bin/al-lsp-wrapper-${arch##*:}" .
+        git -C "$SCRIPT_DIR" update-index --chmod=+x "al-language-server-go-darwin/bin/al-lsp-wrapper-${arch##*:}" 2>/dev/null || true
+    done
+    echo "  -> al-language-server-go-darwin/bin/ (with +x)"
 else
     echo ""
     echo "=== Skipping Go wrapper build (--skip-go) ==="
@@ -243,7 +253,10 @@ for bin in \
     "$SCRIPT_DIR/al-language-server-go-windows/bin/al-call-hierarchy.exe" \
     "$SCRIPT_DIR/al-language-server-go-windows/bin/al-lsp-wrapper.exe" \
     "$SCRIPT_DIR/al-language-server-go-linux/bin/al-call-hierarchy" \
-    "$SCRIPT_DIR/al-language-server-go-linux/bin/al-lsp-wrapper"; do
+    "$SCRIPT_DIR/al-language-server-go-linux/bin/al-lsp-wrapper" \
+    "$SCRIPT_DIR/al-language-server-go-darwin/bin/al-call-hierarchy" \
+    "$SCRIPT_DIR/al-language-server-go-darwin/bin/al-lsp-wrapper-arm64" \
+    "$SCRIPT_DIR/al-language-server-go-darwin/bin/al-lsp-wrapper-x86_64"; do
     if [ -f "$bin" ]; then
         echo "  ✓ $(basename "$bin") ($(dirname "$bin" | sed "s|$SCRIPT_DIR/||"))"
     else
@@ -259,8 +272,10 @@ fi
 
 # Verify Linux binaries have execute permission in git (prevents EACCES on Linux)
 echo ""
-echo "Verifying Linux binary permissions in git..."
-for bin in al-language-server-go-linux/bin/al-call-hierarchy al-language-server-go-linux/bin/al-lsp-wrapper; do
+echo "Verifying Linux/macOS binary permissions in git..."
+for bin in al-language-server-go-linux/bin/al-call-hierarchy al-language-server-go-linux/bin/al-lsp-wrapper \
+    al-language-server-go-darwin/bin/al-call-hierarchy al-language-server-go-darwin/bin/al-lsp-wrapper \
+    al-language-server-go-darwin/bin/al-lsp-wrapper-arm64 al-language-server-go-darwin/bin/al-lsp-wrapper-x86_64; do
     mode=$(git -C "$SCRIPT_DIR" ls-files -s "$bin" 2>/dev/null | awk '{print $1}')
     if [ "$mode" = "100755" ]; then
         echo "  ✓ $(basename "$bin") has execute permission"
@@ -280,5 +295,8 @@ ls -la "$SCRIPT_DIR/al-language-server-go-windows/bin/"
 echo ""
 echo "Linux binaries:"
 ls -la "$SCRIPT_DIR/al-language-server-go-linux/bin/"
+echo ""
+echo "macOS binaries:"
+ls -la "$SCRIPT_DIR/al-language-server-go-darwin/bin/"
 echo ""
 echo "=== Build complete ==="
