@@ -2,6 +2,11 @@
 
 All notable changes to AL LSP for Agents are documented here.
 
+## [1.19.1] - 2026-12-02
+
+### Fixed
+- **License files now ship with every package.** The project is MIT (the repo README wrongly said GPL-3.0). The bundled al-sem binary is GPL-3.0, and the extension, the Claude Code plugins and the release zips now include `LICENSE`, `THIRD-PARTY-NOTICES.md` and al-sem's license text, `LICENSE-al-sem`. No code changes: same wrapper and same al-sem v3.1.0 as 1.19.0.
+
 ## [1.19.0] - 2026-12-02
 
 ### Added
