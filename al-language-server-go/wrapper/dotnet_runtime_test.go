@@ -1,6 +1,8 @@
 package wrapper
 
 import (
+	"debug/pe"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -106,6 +108,53 @@ func TestResolveLaunch_FallsBackToDotnetWhenNoMachineRuntime(t *testing.T) {
 	}
 	if filepath.Dir(cmd) != acquired {
 		t.Fatalf("expected the acquired dotnet at %q, got %q", acquired, cmd)
+	}
+}
+
+// writePE overwrites path with a minimal PE image whose header says machine.
+func writePE(t *testing.T, path string, machine uint16) {
+	t.Helper()
+	b := make([]byte, 512) // debug/pe reads past the bare COFF header
+	b[0], b[1] = 'M', 'Z'
+	binary.LittleEndian.PutUint32(b[0x3c:], 0x40)
+	copy(b[0x40:], "PE\x00\x00")
+	binary.LittleEndian.PutUint16(b[0x44:], machine)
+	if err := os.WriteFile(path, b, 0755); err != nil {
+		t.Fatalf("write PE: %v", err)
+	}
+}
+
+func TestResolveLaunch_ArchMismatchedApphostFallsBackToDotnet(t *testing.T) {
+	// Windows ARM64: AL's apphost is x64, the machine runtime is arm64. The
+	// x64 apphost can't use an arm64 runtime, so run `dotnet <dll>` instead.
+	for _, tc := range []struct {
+		name          string
+		dotnetMachine uint16
+		wantNative    bool
+	}{
+		{"arm64 runtime", pe.IMAGE_FILE_MACHINE_ARM64, false},
+		{"x64 runtime", pe.IMAGE_FILE_MACHINE_AMD64, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ext := fakeExtension(t, true, true, true, true)
+			writePE(t, filepath.Join(ext, "bin", alHostBaseName+nativeSuffix()), pe.IMAGE_FILE_MACHINE_AMD64)
+			root := fakeDotnetRoot(t, map[string]string{
+				"Microsoft.NETCore.App": "10.0.11", "Microsoft.AspNetCore.App": "10.0.11",
+			})
+			writePE(t, dotnetExe(root), tc.dotnetMachine)
+			r := launchResolver{machineRoots: func() []string { return []string{root} }}
+
+			cmd, args, err := r.resolve(ext, alHostBaseName)
+			if err != nil {
+				t.Fatalf("resolve: %v", err)
+			}
+			if gotNative := len(args) == 0; gotNative != tc.wantNative {
+				t.Fatalf("wantNative=%v, got %q %v", tc.wantNative, cmd, args)
+			}
+			if !tc.wantNative && cmd != dotnetExe(root) {
+				t.Fatalf("expected dotnet at %q, got %q", dotnetExe(root), cmd)
+			}
+		})
 	}
 }
 

@@ -1,6 +1,7 @@
 package wrapper
 
 import (
+	"debug/pe"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -279,7 +280,7 @@ func (r launchResolver) resolve(extensionPath, baseName string) (string, []strin
 	}
 	if nativeExists {
 		for _, root := range r.machine() {
-			if rootSatisfies(root, required) {
+			if rootSatisfies(root, required) && sameArch(native, dotnetExe(root)) {
 				return native, nil, nil
 			}
 		}
@@ -317,6 +318,31 @@ func describeFrameworks(fws []dotnetFramework) string {
 		parts = append(parts, f.Name+" "+f.Version)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// sameArch reports whether two Windows executables target the same CPU. The AL
+// apphosts are x64-only; on Windows ARM64 the native arm64 runtime in
+// Program Files\dotnet satisfies the version check, but an x64 apphost only
+// looks for an x64 runtime (Program Files\dotnet\x64) and dies with "You must
+// install .NET". A mismatch sends the launch to `dotnet <dll>`, which runs
+// natively. Anything that isn't a readable PE (non-Windows, test fixtures)
+// counts as compatible, so behaviour elsewhere is unchanged.
+func sameArch(a, b string) bool {
+	ma, mb := peMachine(a), peMachine(b)
+	return ma == 0 || mb == 0 || ma == mb
+}
+
+// peMachine returns the PE header's Machine field, or 0 if path isn't a PE.
+func peMachine(path string) uint16 {
+	if path == "" {
+		return 0
+	}
+	f, err := pe.Open(path)
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	return f.FileHeader.Machine
 }
 
 func fileExists(p string) bool {
