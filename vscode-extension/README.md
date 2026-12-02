@@ -119,4 +119,4 @@ See the [GitHub repo](https://github.com/SShadowS/al-lsp-for-agents) for details
 
 ## License
 
-[MIT](https://opensource.org/licenses/MIT)
+[MIT](https://opensource.org/licenses/MIT). The bundled al-sem binary (`al-call-hierarchy`) is GPL-3.0, with its source at [SShadowS/al-sem](https://github.com/SShadowS/al-sem). The extension includes `THIRD-PARTY-NOTICES.md` and the license text, `LICENSE-al-sem`.

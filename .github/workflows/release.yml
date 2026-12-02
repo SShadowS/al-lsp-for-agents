@@ -113,13 +113,16 @@ jobs:
           mkdir -p release/windows
           cp artifacts/binaries-windows-x64/al-lsp-wrapper.exe release/windows/
           cp artifacts/binaries-windows-x64/al-call-hierarchy-windows-x64.exe release/windows/al-call-hierarchy.exe
+          # MIT for the wrapper; al-call-hierarchy is al-sem, GPL-3.0
+          cp LICENSE THIRD-PARTY-NOTICES.md LICENSE-al-sem release/windows/
           cd release/windows && zip ../../al-lsp-wrapper-windows-x64.zip * && cd ../..
 
           # Linux
           mkdir -p release/linux
           cp artifacts/binaries-linux-x64/al-lsp-wrapper release/linux/
           cp artifacts/binaries-linux-x64/al-call-hierarchy-linux-x64 release/linux/al-call-hierarchy
-          chmod +x release/linux/*
+          chmod +x release/linux/al-lsp-wrapper release/linux/al-call-hierarchy
+          cp LICENSE THIRD-PARTY-NOTICES.md LICENSE-al-sem release/linux/
           cd release/linux && tar czf ../../al-lsp-wrapper-linux-x64.tar.gz * && cd ../..
 
       - name: Setup Node

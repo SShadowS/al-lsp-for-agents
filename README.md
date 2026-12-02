@@ -121,4 +121,4 @@ On older clients, use `documentSymbol` (per-file symbols) or `Grep` as fallbacks
 
 ## License
 
-[GNU General Public License v3.0](https://choosealicense.com/licenses/gpl-3.0/)
+[MIT](LICENSE). The bundled al-sem binaries (`al-call-hierarchy` and `alsem`) are GPL-3.0: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and [LICENSE-al-sem](LICENSE-al-sem). Their source is at [SShadowS/al-sem](https://github.com/SShadowS/al-sem).
