@@ -2,6 +2,17 @@
 
 All notable changes to AL LSP for Agents are documented here.
 
+## [1.19.0] - 2026-12-02
+
+### Added
+- **macOS plugin for Claude Code** (`al-language-server-go-darwin`), for Apple Silicon and Intel Macs. Not tested on a real Mac yet, so reports are welcome in #19. The VS Code extension still ships for Windows x64 and Linux x64 only.
+
+### Fixed
+- **Windows on ARM (Claude Code plugin):** the AL Language Server died with "You must install .NET" when the installed .NET was ARM64. Microsoft's AL launcher is x64-only and can't use an ARM64 runtime, so the wrapper now starts the server through `dotnet` when the CPU types differ. (#14)
+
+### Changed
+- **Bundles [al-sem v3.1.0](https://github.com/SShadowS/al-sem/releases/tag/v3.1.0)**, up from v1.7.1. If you keep an al-sem baseline file or upload its SARIF, re-baseline once: every finding fingerprint changed (the al-sem notes have the steps). The VS Code extension and the Claude Code plugins now ship the same al-sem build; before, the extension took al-sem's latest release and could differ.
+
 ## [1.18.11] - 2026-10-14
 
 ### Changed
