@@ -1,0 +1,140 @@
+name: Deploy wrapper binaries
+
+# Rebuilds the Go wrapper for every Claude Code plugin and commits it when the build
+# changed. The marketplace serves these committed binaries straight from the repo, so
+# this is how a wrapper change reaches plugin users. The al-sem engine binaries next to
+# them come from al-sem's own deploy bot.
+#
+# "Changed" is the Go build ID: -buildvcs=false and -trimpath make it depend on the
+# source and toolchain only, so a push that leaves the wrapper's code alone commits
+# nothing. Comparing bytes would not work: the Windows exe gets a fresh Authenticode
+# timestamp on every signing.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'al-language-server-go/**'
+      - '!al-language-server-go/bin/**'
+      - '.github/workflows/deploy-wrapper.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-wrapper
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: windows-latest
+    # The Entra federated credential for signing matches environment:release only.
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: al-language-server-go/go.mod
+
+      - name: Vet and test
+        working-directory: al-language-server-go
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Build and pick up changed binaries
+        id: build
+        working-directory: al-language-server-go
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/wrapper"
+          mkdir -p "$out"
+          changed=()
+          # <goos> <goarch> <committed path, relative to the repo root>
+          while read -r os arch dest; do
+            name=$(basename "$dest")
+            GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags="-s -w" -o "$out/$name" .
+            new=$(go tool buildid "$out/$name")
+            old=$(go tool buildid "../$dest" 2>/dev/null || echo none)
+            if [ "$new" != "$old" ]; then
+              cp "$out/$name" "../$dest"
+              changed+=("$dest")
+              echo "changed: $dest"
+            else
+              echo "same:    $dest"
+            fi
+          done <<'EOF'
+          windows amd64 al-language-server-go-windows/bin/al-lsp-wrapper.exe
+          linux amd64 al-language-server-go-linux/bin/al-lsp-wrapper
+          darwin arm64 al-language-server-go-darwin/bin/al-lsp-wrapper-arm64
+          darwin amd64 al-language-server-go-darwin/bin/al-lsp-wrapper-x86_64
+          EOF
+          echo "files=${changed[*]}" >> "$GITHUB_OUTPUT"
+          case " ${changed[*]} " in
+            *al-lsp-wrapper.exe*) echo "windows=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "windows=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      # The new Windows wrapper must start and answer before it is signed and shipped
+      # (same smoke test ci.yml runs on the committed binaries).
+      - uses: actions/setup-dotnet@v4
+        if: steps.build.outputs.windows == 'true'
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-python@v5
+        if: steps.build.outputs.windows == 'true'
+        with:
+          python-version: '3.12'
+
+      - name: Smoke test the new Windows wrapper
+        if: steps.build.outputs.windows == 'true'
+        run: python test-al-project/smoke_lsp.py "$PWD/al-language-server-go-windows/bin/al-lsp-wrapper.exe" --launcher claude-code --auto-download-al-extension
+
+      - name: Azure login
+        if: steps.build.outputs.windows == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign the Windows wrapper
+        if: steps.build.outputs.windows == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\al-language-server-go-windows\bin\al-lsp-wrapper.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      # Never commit an unsigned exe: the plugin ships it to users as is.
+      - name: Verify the signature
+        if: steps.build.outputs.windows == 'true'
+        shell: pwsh
+        run: |
+          $s = Get-AuthenticodeSignature al-language-server-go-windows\bin\al-lsp-wrapper.exe
+          if ($s.Status -ne 'Valid') { throw "al-lsp-wrapper.exe signature: $($s.Status)" }
+
+      - name: Commit and push
+        if: steps.build.outputs.files != ''
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          # The modes (100755 for Linux and macOS) are already in the index.
+          git add ${{ steps.build.outputs.files }}
+          git commit -m "Rebuild wrapper binaries from ${{ github.sha }}"
+          # al-sem's deploy bot pushes to main too; its files never overlap these.
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 10
+          done
+          exit 1
