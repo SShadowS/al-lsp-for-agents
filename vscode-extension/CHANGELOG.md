@@ -2,6 +2,11 @@
 
 All notable changes to AL LSP for Agents are documented here.
 
+## [1.19.3] - 2026-12-05
+
+### Fixed
+- **Linux and macOS: the AL Language Server could still be left running** when the client had already exited during shutdown. If the AL server sent anything in that moment, writing it to the closed client killed the wrapper before it had stopped the server, and the lock file stayed behind. The wrapper now carries on and finishes the cleanup. Thanks to sergeyol for the report and the fix. (#21) Same al-sem build as 1.19.2.
+
 ## [1.19.2] - 2026-12-05
 
 ### Fixed
