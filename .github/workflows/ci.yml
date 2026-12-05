@@ -20,7 +20,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version-file: al-language-server-go/go.mod
 
       - name: Vet
         working-directory: al-language-server-go
@@ -87,7 +87,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version-file: al-language-server-go/go.mod
 
       - uses: actions/setup-dotnet@v4
         with:
