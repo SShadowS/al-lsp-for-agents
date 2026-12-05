@@ -37,6 +37,9 @@ func enrichFieldHover(w WrapperInterface, hoverResult json.RawMessage, params Te
 
 	// Resolve definition to find the source file
 	uri := resolveDefinitionURI(w, params)
+	if uri == "" {
+		return hoverResult
+	}
 	return enrichFieldFromFile(w, chServer, hoverResult, uri, fieldName)
 }
 
@@ -75,6 +78,9 @@ func enrichActionHover(w WrapperInterface, hoverResult json.RawMessage, params T
 
 	// Resolve to source file and try action properties
 	uri := resolveDefinitionURI(w, params)
+	if uri == "" {
+		return hoverResult
+	}
 	return enrichActionFromFile(w, chServer, hoverResult, uri, actionName)
 }
 
@@ -92,6 +98,11 @@ func resolveDefinitionURI(w WrapperInterface, params TextDocumentPositionParams)
 	_, defPath := parseDefinitionLocation(defResp.Result)
 	if defPath == "" {
 		return params.TextDocument.URI
+	}
+	// A symbol-package definition comes back as al-preview://...; al-sem can
+	// only read files on disk, and PathToFileURI would make it file://al-preview://.
+	if strings.Contains(defPath, "://") {
+		return ""
 	}
 
 	return PathToFileURI(defPath)
@@ -214,6 +225,13 @@ func extractHoverText(hoverResult json.RawMessage) string {
 // extractSimpleIdentifier extracts a simple identifier from hover text.
 // Used as a fallback when no known hover pattern matches.
 func extractSimpleIdentifier(text string) string {
+	// The AL server wraps the declaration in a ```al fence; the identifier is
+	// on the line after it, not the fence itself.
+	if t := strings.TrimSpace(text); strings.HasPrefix(t, "```") {
+		_, rest, _ := strings.Cut(t, "\n")
+		text = rest
+	}
+
 	// Skip if text looks like a procedure/trigger/table/field declaration
 	skipPrefixes := []string{"(field)", "(local)", "procedure ", "trigger ", "table ", "page ", "codeunit ", "enum "}
 	lower := strings.ToLower(strings.TrimSpace(text))
