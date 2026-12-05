@@ -276,16 +276,7 @@ func (w *ALLSPWrapper) Run() error {
 
 	// Start goroutines
 	errChan := make(chan error, 3)
-
-	// Clients often kill the wrapper after shutdown instead of sending exit.
-	// Without this, Go dies on SIGTERM without running the cleanup below,
-	// and on macOS/Linux the AL server outlives us (issue #19). On Windows,
-	// ^C/^BREAK arrive as os.Interrupt and console close as SIGTERM.
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	go func() {
-		errChan <- fmt.Errorf("received signal: %v", <-sigCh)
-	}()
+	watchSignals(errChan)
 
 	// Read stderr in background
 	go w.readStderr()
@@ -305,6 +296,24 @@ func (w *ALLSPWrapper) Run() error {
 	w.Log("Wrapper stopping: %v", err)
 	w.stop()
 	return err
+}
+
+// watchSignals reports a termination signal on errChan, so Run's cleanup runs.
+// Clients often kill the wrapper after shutdown instead of sending exit;
+// without this Go dies on SIGTERM without cleanup, and on macOS/Linux the AL
+// server outlives us (#19). On Windows, ^C/^BREAK arrive as os.Interrupt and
+// console close as SIGTERM.
+func watchSignals(errChan chan<- error) {
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	// The client usually exits right after SIGTERM. Go kills a program on a
+	// write to a broken stdout unless SIGPIPE is handled, so forwarding one
+	// last AL notification during stop() would end us before the AL server
+	// is killed (#21). Ignored, the write just returns EPIPE.
+	signal.Ignore(syscall.SIGPIPE)
+	go func() {
+		errChan <- fmt.Errorf("received signal: %v", <-sigCh)
+	}()
 }
 
 // stop sends the AL server exit and kills it after 500ms (AL 30.0 ignores

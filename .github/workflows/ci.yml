@@ -99,7 +99,7 @@ jobs:
 
       - name: Unix tests
         working-directory: al-language-server-go
-        run: go test -run 'ChildTree|PsField|SimpleIdentifier|ResolveDefinitionURI' ./wrapper/
+        run: go test -run 'ChildTree|PsField|WatchSignals|SimpleIdentifier|ResolveDefinitionURI' ./wrapper/
 
       - name: Build wrapper into the plugin dir
         working-directory: al-language-server-go
