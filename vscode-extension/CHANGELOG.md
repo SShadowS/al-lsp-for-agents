@@ -2,6 +2,16 @@
 
 All notable changes to AL LSP for Agents are documented here.
 
+## [1.19.2] - 2026-12-05
+
+### Fixed
+- **On Linux and macOS, every session left the AL Language Server running** (about 70 to 90 MB each). Claude Code ends a session with `shutdown` and then SIGTERM. The wrapper didn't handle the signal, Unix doesn't kill children with their parent, and the AL server ignores `exit` anyway. The wrapper now stops it on `exit`, on SIGTERM, SIGINT and SIGHUP, and when stdin closes. On Linux it also goes down if the wrapper is SIGKILLed. Windows was never affected. Thanks to sergeyol for the report, which was the first test on a real Mac. (#19)
+- **macOS plugin:** the wrappers are now built with Go 1.24. Go 1.21 binaries lack a load command that the newest macOS insists on, so they would not have started there. Duplicate-instance detection works on macOS too, since it used to read `/proc`, which macOS doesn't have. (#19)
+- A hover on a table from a symbol package no longer logs `Action properties error: Invalid file URI`. The hover itself was always fine. (#19)
+
+### Changed
+- **Bundles al-sem 3.1.0 plus 87 commits** ([`128648c`](https://github.com/SShadowS/al-sem/commit/128648c870efdf7237b0f24ae89da4bfcab842f1)). For editor users: two requests right after an edit can no longer hang al-sem while it rebuilds, an app that declares the same object twice is now refused by al-sem and labelled as such in the editor, and calls to platform methods resolve by what the compiler bound instead of by name.
+
 ## [1.19.1] - 2026-12-02
 
 ### Fixed
