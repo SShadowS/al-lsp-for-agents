@@ -5,7 +5,8 @@ Starts the given wrapper on this test project and checks that
   1. initialize answers and advertises codeLensProvider (capability merge)
   2. documentSymbol answers (Microsoft AL LS is up)
   3. codeLens answers (al-sem is up)
-  4. shutdown/exit end the process
+  4. shutdown/exit (or shutdown/SIGTERM) end the process, and optionally
+     that no child (AL LS, al-sem) outlives it
 
 Exits non-zero on any failure, so CI can gate on it.
 
@@ -15,6 +16,7 @@ Exits non-zero on any failure, so CI can gate on it.
 import json
 import os
 import queue
+import signal
 import subprocess
 import sys
 import threading
@@ -26,11 +28,39 @@ PROJECT = os.path.dirname(os.path.abspath(__file__))
 TABLE = Path(PROJECT, "src", "Tables", "Customer.Table.al")
 CODEUNIT = Path(PROJECT, "src", "Codeunits", "CodeQualityTest.Codeunit.al")
 STEP_TIMEOUT = 180  # first run downloads the AL extension
+# SMOKE_END=term ends the session with SIGTERM instead of exit (Unix only).
+END = os.environ.get("SMOKE_END", "exit")
+# SMOKE_CHECK_ORPHANS=1 fails if a child of the wrapper outlives it (Unix only).
+CHECK_ORPHANS = os.environ.get("SMOKE_CHECK_ORPHANS") == "1"
 
 
 def fail(msg) -> NoReturn:
     print(f"FAIL: {msg}")
     sys.exit(1)
+
+
+def descendants(pid):
+    """{pid: command} of every process below pid (Unix ps)."""
+    if not CHECK_ORPHANS:
+        return {}
+    rows = [l.split(None, 2) for l in subprocess.run(
+        ["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True).stdout.splitlines()]
+    found, todo = {}, [str(pid)]
+    while todo:
+        parent = todo.pop()
+        for r in rows:
+            if len(r) == 3 and r[1] == parent and r[0] not in found:
+                found[r[0]] = r[2]
+                todo.append(r[0])
+    return found
+
+
+def pid_alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except OSError:
+        return False
 
 
 def main():
@@ -116,13 +146,23 @@ def main():
         until_nonempty("textDocument/codeLens",
                        {"textDocument": {"uri": CODEUNIT.as_uri()}}, "codeLens (al-sem)")
 
+        kids = descendants(proc.pid)
         request("shutdown", None)
-        send({"method": "exit"})
+        if END == "term":  # what Claude Code does: shutdown, then SIGTERM
+            proc.send_signal(signal.SIGTERM)
+        else:
+            send({"method": "exit"})
         try:
             proc.wait(timeout=30)
         except subprocess.TimeoutExpired:
-            fail("wrapper did not exit after shutdown/exit")
-        print("ok   shutdown")
+            fail(f"wrapper did not exit after shutdown/{END}")
+        print(f"ok   shutdown ({END})")
+        if CHECK_ORPHANS:
+            time.sleep(2)
+            alive = {p: n for p, n in kids.items() if pid_alive(p)}
+            if alive:
+                fail(f"children outlived the wrapper (issue #19): {alive}")
+            print(f"ok   no orphans ({len(kids)} children stopped)")
     finally:
         if proc.poll() is None:
             proc.kill()

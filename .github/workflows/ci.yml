@@ -24,7 +24,10 @@ jobs:
 
       - name: Vet
         working-directory: al-language-server-go
-        run: go vet ./...
+        run: |
+          go vet ./...
+          GOOS=linux go vet ./...
+          GOOS=darwin go vet ./...
 
       - name: Test
         working-directory: al-language-server-go
@@ -61,6 +64,57 @@ jobs:
       - name: Compile
         working-directory: vscode-extension
         run: npm run compile
+
+  # The Go tests above run on Windows only. This builds the wrapper from source
+  # on Linux and macOS, runs the Unix-only tests, then ends a real session the
+  # way Claude Code does (shutdown, then SIGTERM) and fails if the AL server or
+  # al-sem outlive the wrapper (issue #19). macOS goes through the sh launcher.
+  unix-wrapper:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            out: al-language-server-go-linux/bin/al-lsp-wrapper
+            wrapper: al-language-server-go-linux/bin/al-lsp-wrapper
+          - os: macos-latest
+            out: al-language-server-go-darwin/bin/al-lsp-wrapper-arm64
+            wrapper: al-language-server-go-darwin/bin/al-lsp-wrapper
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.21'
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Unix tests
+        working-directory: al-language-server-go
+        run: go test -run 'ChildTree|PsField|SimpleIdentifier|ResolveDefinitionURI' ./wrapper/
+
+      - name: Build wrapper into the plugin dir
+        working-directory: al-language-server-go
+        run: CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "../${{ matrix.out }}" .
+
+      - name: Smoke test, SIGTERM ending, no orphans
+        env:
+          SMOKE_END: term
+          SMOKE_CHECK_ORPHANS: '1'
+        run: python test-al-project/smoke_lsp.py "$PWD/${{ matrix.wrapper }}" --launcher claude-code --auto-download-al-extension
+
+      - name: Smoke test, exit ending, no orphans
+        env:
+          SMOKE_CHECK_ORPHANS: '1'
+        run: python test-al-project/smoke_lsp.py "$PWD/${{ matrix.wrapper }}" --launcher claude-code --auto-download-al-extension
 
   # Start the committed plugin binaries (what marketplace users get) and check
   # both backends answer. The AL extension is downloaded from the Marketplace.
