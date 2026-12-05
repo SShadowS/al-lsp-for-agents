@@ -18,7 +18,9 @@ const lockFileVersion = 2
 // al-lsp-wrapper across platforms. PID-reuse false positives are filtered
 // by checking that the live process at the recorded PID has one of these
 // names.
-var wrapperExeNames = []string{"al-lsp-wrapper.exe", "al-lsp-wrapper"}
+// The macOS plugin's sh launcher execs a per-arch binary, so those names
+// are what the lock file records there.
+var wrapperExeNames = []string{"al-lsp-wrapper.exe", "al-lsp-wrapper", "al-lsp-wrapper-arm64", "al-lsp-wrapper-x86_64"}
 
 // LauncherID identifies the client that spawned the wrapper.
 type LauncherID string

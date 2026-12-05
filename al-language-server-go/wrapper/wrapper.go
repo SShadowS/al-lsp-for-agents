@@ -8,11 +8,13 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -68,6 +70,10 @@ type ALLSPWrapper struct {
 	stdin  io.WriteCloser
 	stdout *bufio.Reader
 	stderr io.ReadCloser
+
+	// stopOnce guards stop(): the exit notification, a signal and stdin EOF
+	// can all race to shut down.
+	stopOnce sync.Once
 
 	// Client (Claude Code) communication
 	clientReader *bufio.Reader
@@ -215,6 +221,7 @@ func (w *ALLSPWrapper) Run() error {
 
 	// Start AL LSP process
 	w.cmd = exec.Command(executable, execArgs...)
+	setChildAttrs(w.cmd)
 	w.cmd.Dir = extensionPath
 
 	w.stdin, err = w.cmd.StdinPipe()
@@ -268,7 +275,17 @@ func (w *ALLSPWrapper) Run() error {
 	}
 
 	// Start goroutines
-	errChan := make(chan error, 2)
+	errChan := make(chan error, 3)
+
+	// Clients often kill the wrapper after shutdown instead of sending exit.
+	// Without this, Go dies on SIGTERM without running the cleanup below,
+	// and on macOS/Linux the AL server outlives us (issue #19). On Windows,
+	// ^C/^BREAK arrive as os.Interrupt and console close as SIGTERM.
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	go func() {
+		errChan <- fmt.Errorf("received signal: %v", <-sigCh)
+	}()
 
 	// Read stderr in background
 	go w.readStderr()
@@ -286,14 +303,43 @@ func (w *ALLSPWrapper) Run() error {
 	// Wait for error or completion
 	err = <-errChan
 	w.Log("Wrapper stopping: %v", err)
-
-	// Cleanup
-	w.removeLockFile()
-	if w.cmd.Process != nil {
-		w.cmd.Process.Kill()
-	}
-
+	w.stop()
 	return err
+}
+
+// stop sends the AL server exit and kills it after 500ms (AL 30.0 ignores
+// exit; seen on Windows), then shuts down al-sem and almcp and removes the
+// lock file. The AL server goes first: it is the one that outlives us (#19),
+// and al-sem's shutdown can wait up to 30s, long enough for a client to give
+// up and SIGKILL us. Safe to call more than once.
+func (w *ALLSPWrapper) stop() {
+	w.stopOnce.Do(func() {
+		if w.cmd != nil && w.cmd.Process != nil {
+			w.SendNotificationToLSP("exit", nil)
+			done := make(chan struct{})
+			go func() { _ = w.cmd.Wait(); close(done) }()
+			select {
+			case <-done:
+				w.Log("AL LSP exited")
+			case <-time.After(500 * time.Millisecond):
+				w.Log("AL LSP did not exit on exit (expected), killing it")
+			}
+			killChildTree(w.cmd.Process)
+		}
+		// The session summary must be emitted BEFORE al-sem dies: it
+		// reports that child's memory, which is unreadable once it is gone.
+		if w.callHierarchyServer != nil {
+			w.callHierarchyServer.LogSessionSummary()
+			w.callHierarchyServer.Shutdown()
+		}
+		if w.almcpServer != nil {
+			w.almcpServer.Shutdown()
+		}
+		if total := w.uriStats.Total(); total > 0 {
+			w.Log("[URI-FIX] session totals: %d malformed file URIs normalized before reaching the client", total)
+		}
+		w.removeLockFile()
+	})
 }
 
 func (w *ALLSPWrapper) setupLogging() error {
@@ -699,20 +745,8 @@ func (w *ALLSPWrapper) handleMessage(msg *Message) (*Message, error) {
 
 	// Handle exit
 	if msg.Method == "exit" {
-		// Shutdown call hierarchy server first. The session summary must be
-		// emitted BEFORE the child dies — it reports that child's memory,
-		// which is unreadable once the process is gone.
-		if w.callHierarchyServer != nil {
-			w.callHierarchyServer.LogSessionSummary()
-			w.callHierarchyServer.Shutdown()
-		}
-		if w.almcpServer != nil {
-			w.almcpServer.Shutdown()
-		}
-		if total := w.uriStats.Total(); total > 0 {
-			w.Log("[URI-FIX] session totals: %d malformed file URIs normalized before reaching the client", total)
-		}
-		w.SendNotificationToLSP("exit", nil)
+		w.Log("Wrapper stopping: exit notification")
+		w.stop()
 		os.Exit(0)
 		return nil, nil
 	}

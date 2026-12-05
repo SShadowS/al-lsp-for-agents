@@ -4,6 +4,7 @@ package wrapper
 
 import (
 	"os"
+	"os/exec"
 	"syscall"
 	"unsafe"
 )
@@ -99,4 +100,15 @@ func addProcessToJob(process *os.Process) {
 
 func init() {
 	initJobObject()
+}
+
+// setChildAttrs is a no-op on Windows: the Job Object above kills every
+// child when the wrapper exits, however it exits.
+func setChildAttrs(*exec.Cmd) {}
+
+// killChildTree kills the child. Its own children are in the job too.
+func killChildTree(process *os.Process) {
+	if process != nil {
+		_ = process.Kill()
+	}
 }

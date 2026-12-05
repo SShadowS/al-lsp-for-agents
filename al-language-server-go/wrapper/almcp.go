@@ -158,6 +158,7 @@ func (s *ALMcpServer) EnsureRunning(projectDir, pkgCache string) error {
 	spawnArgs := s.backend.args(projectDir, pkgCache)
 	s.log("spawning: %s %v (cwd=%s)", s.backend.command, spawnArgs, projectDir)
 	s.cmd = exec.Command(s.backend.command, spawnArgs...)
+	setChildAttrs(s.cmd)
 	// Run the child with cwd=projectDir so it resolves --projects and any
 	// relative cache paths against the project root (defense in depth: the
 	// caller already passes absolute cache paths, but a relative --projects
@@ -269,7 +270,7 @@ func (s *ALMcpServer) EnsureProject(projectDir, pkgCache string) error {
 
 func (s *ALMcpServer) stopLocked() {
 	if s.cmd != nil && s.cmd.Process != nil {
-		s.cmd.Process.Kill()
+		killChildTree(s.cmd.Process)
 	}
 	if s.stdin != nil {
 		s.stdin.Close()

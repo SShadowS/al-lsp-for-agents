@@ -5,6 +5,7 @@ package wrapper
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -22,13 +23,24 @@ func isProcessRunning(pid int) bool {
 }
 
 // getProcessExePath returns the full executable path of the given PID via
-// /proc/<pid>/exe. Returns empty string on failure.
+// /proc/<pid>/exe, or `ps` where there is no /proc (macOS). Returns empty
+// string on failure.
 func getProcessExePath(pid int) string {
 	target, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
 	if err != nil {
-		return ""
+		return psField(pid, "comm=")
 	}
 	return target
+}
+
+// psField returns one `ps -o <field> -p <pid>` value, trimmed, or "" on
+// failure. The fallback for systems without /proc.
+func psField(pid int, field string) string {
+	out, err := exec.Command("ps", "-o", field, "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // getProcessExeName returns just the executable filename of the given PID,
@@ -50,7 +62,8 @@ func getProcessExeName(pid int) string {
 func getParentPid(pid int) int {
 	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 	if err != nil {
-		return 0
+		ppid, _ := strconv.Atoi(psField(pid, "ppid="))
+		return ppid
 	}
 	s := string(data)
 	end := strings.LastIndex(s, ")")
@@ -76,7 +89,12 @@ func getParentPid(pid int) int {
 func processMemoryMB(pid int) (current, peak uint64, ok bool) {
 	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
 	if err != nil {
-		return 0, 0, false
+		// No /proc (macOS): ps reports RSS in KB, and no peak.
+		kb, err := strconv.ParseUint(psField(pid, "rss="), 10, 64)
+		if err != nil {
+			return 0, 0, false
+		}
+		return kb / 1024, kb / 1024, true
 	}
 	readKB := func(prefix string) (uint64, bool) {
 		for _, line := range strings.Split(string(data), "\n") {

@@ -127,6 +127,7 @@ func (s *CallHierarchyServer) Start(executable string) error {
 	}
 	s.log("Starting al-call-hierarchy with args: %v", args)
 	s.cmd = exec.Command(executable, args...)
+	setChildAttrs(s.cmd)
 
 	var err error
 	s.stdin, err = s.cmd.StdinPipe()
@@ -286,7 +287,7 @@ func (s *CallHierarchyServer) Stop() {
 
 	// Try graceful shutdown
 	if s.cmd.Process != nil {
-		s.cmd.Process.Kill()
+		killChildTree(s.cmd.Process)
 	}
 
 	s.cmd = nil
